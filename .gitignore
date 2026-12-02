@@ -225,3 +225,6 @@ __marimo__/
 splits.json
 __pycache__/
 .DS_Store
+
+build/
+dist/
