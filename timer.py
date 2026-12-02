@@ -10,15 +10,22 @@ SPLITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splits.j
 DEFAULT_SPLITS = ["Split 1", "Split 2", "Split 3"]
 
 
-def load_splits():
+def load_data():
+    """Returns (split names, personal best times or None)."""
     try:
         with open(SPLITS_FILE) as f:
-            names = json.load(f)
+            data = json.load(f)
+        if isinstance(data, list):           # old format: just a list of names
+            data = {"names": data, "best": None}
+        names = data.get("names")
+        best = data.get("best")
         if isinstance(names, list) and names:
-            return names
-    except (FileNotFoundError, json.JSONDecodeError):
+            if not (isinstance(best, list) and len(best) == len(names)):
+                best = None
+            return names, best
+    except (FileNotFoundError, json.JSONDecodeError, AttributeError):
         pass
-    return list(DEFAULT_SPLITS)
+    return list(DEFAULT_SPLITS), None
 
 
 class Timer:
@@ -33,15 +40,23 @@ class Timer:
         self.label = tk.Label(
             root, text="0:00.00", font=("Menlo", 48), fg="white", bg="black"
         )
-        self.label.pack(padx=20, pady=(20, 10))
+        self.label.pack(padx=20, pady=(20, 0))
+
+        self.pb_label = tk.Label(
+            root, text="PB --", font=("Menlo", 14), fg="gray", bg="black"
+        )
+        self.pb_label.pack(pady=(0, 10))
 
         self.splits_frame = tk.Frame(root, bg="black")
         self.splits_frame.pack(padx=20, pady=(0, 20), fill="x")
         self.splits_frame.columnconfigure(1, weight=1)
 
-        self.split_names = load_splits()
+        self.split_names, self.best_times = load_data()
+        self.compare_times = self.best_times   # what this run is compared against
+        self.new_pb = False
         self.name_labels = []
         self.time_labels = []
+        self.delta_labels = []
 
         self.running = False
         self.finished = False
@@ -83,14 +98,21 @@ class Timer:
         return not self.running and not self.split_times
 
     def save_splits(self):
+        data = {"names": self.split_names, "best": self.best_times}
         with open(SPLITS_FILE, "w") as f:
-            json.dump(self.split_names, f)
+            json.dump(data, f)
+
+    def clear_best(self):
+        """Old times no longer line up once splits are added or removed."""
+        self.best_times = None
+        self.compare_times = None
 
     def rebuild_rows(self):
         for widget in self.splits_frame.winfo_children():
             widget.destroy()
         self.name_labels = []
         self.time_labels = []
+        self.delta_labels = []
 
         for i, name in enumerate(self.split_names):
             name_label = tk.Label(
@@ -106,14 +128,21 @@ class Timer:
             )
             time_label.grid(row=i, column=1, sticky="e", padx=(30, 0))
 
+            delta_label = tk.Label(
+                self.splits_frame, text="", font=("Menlo", 14),
+                fg="gray", bg="black", anchor="e", width=9
+            )
+            delta_label.grid(row=i, column=2, sticky="e", padx=(10, 0))
+
             self.name_labels.append(name_label)
             self.time_labels.append(time_label)
+            self.delta_labels.append(delta_label)
 
         add_label = tk.Label(
             self.splits_frame, text="+ add split", font=("Menlo", 12),
             fg="gray", bg="black", anchor="w"
         )
-        add_label.grid(row=len(self.split_names), column=0, columnspan=2,
+        add_label.grid(row=len(self.split_names), column=0, columnspan=3,
                        sticky="w", pady=(8, 0))
         add_label.bind("<Button-1>", self.add_split)
 
@@ -123,6 +152,7 @@ class Timer:
         if not self.can_restructure():
             return
         self.split_names.append(f"Split {len(self.split_names) + 1}")
+        self.clear_best()
         self.save_splits()
         self.rebuild_rows()
         self.edit_split(len(self.split_names) - 1)
@@ -145,6 +175,7 @@ class Timer:
                     self.split_names[i] = new_name
                 elif self.can_restructure() and len(self.split_names) > 1:
                     del self.split_names[i]   # empty name = delete
+                    self.clear_best()
                 self.save_splits()
             self.rebuild_rows()
             self.root.focus_force()
@@ -175,6 +206,11 @@ class Timer:
         if len(self.split_times) == len(self.split_names):
             self.toggle()          # last split stops the clock
             self.finished = True
+            total = self.split_times[-1]
+            if self.best_times is None or total < self.best_times[-1]:
+                self.best_times = list(self.split_times)
+                self.new_pb = True
+                self.save_splits()
         self.refresh_splits()
 
     def reset(self, event=None):
@@ -184,6 +220,8 @@ class Timer:
         self.finished = False
         self.elapsed = 0
         self.split_times = []
+        self.new_pb = False
+        self.compare_times = self.best_times   # next run compares to the newest PB
         self.refresh_splits()
 
     def quit_key(self, event):
@@ -223,11 +261,26 @@ class Timer:
         return f"{minutes}:{seconds:05.2f}"
 
     def refresh_splits(self):
+        # Personal best label
+        if self.new_pb:
+            self.pb_label.config(text="New PB!", fg="gold")
+        elif self.best_times:
+            self.pb_label.config(text=f"PB {self.format(self.best_times[-1])}", fg="gray")
+        else:
+            self.pb_label.config(text="PB --", fg="gray")
+
         done = len(self.split_times)
         for i in range(len(self.split_names)):
+            delta_text = ""
+            delta_color = "gray"
             if i < done:
                 color = "white"                 # finished
                 text = self.format(self.split_times[i])
+                if self.compare_times:
+                    diff = self.split_times[i] - self.compare_times[i]
+                    sign = "-" if diff < 0 else "+"
+                    delta_text = sign + self.format(abs(diff))
+                    delta_color = "lime" if diff < 0 else "red"
             elif i == done and not self.finished:
                 color = "yellow"                # current split
                 text = "-"
@@ -236,6 +289,7 @@ class Timer:
                 text = "-"
             self.name_labels[i].config(fg=color)
             self.time_labels[i].config(fg=color, text=text)
+            self.delta_labels[i].config(fg=delta_color, text=delta_text)
 
     def check_commands(self):
         while not self.commands.empty():
