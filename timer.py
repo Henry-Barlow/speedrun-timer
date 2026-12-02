@@ -5,9 +5,24 @@ import json
 import os
 from pynput import keyboard
 
-# splits.json lives next to this file
-SPLITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splits.json")
+# Saved data lives in the standard Mac app-data folder
+SPLITS_DIR = os.path.join(
+    os.path.expanduser("~"), "Library", "Application Support", "SpeedrunTimer"
+)
+SPLITS_FILE = os.path.join(SPLITS_DIR, "splits.json")
 DEFAULT_SPLITS = ["Split 1", "Split 2", "Split 3"]
+
+# Colors
+BG = "#12141a"
+BORDER = "#2c3040"
+HILITE = "#242938"
+TEXT = "#e8eaf0"
+MUTED = "#6b7280"
+DIM = "#3b4252"
+CURRENT = "#facc15"
+GREEN = "#4ade80"
+RED = "#f87171"
+GOLD = "#fbbf24"
 
 
 def load_data():
@@ -33,27 +48,57 @@ class Timer:
         self.root = root
         root.title("Speedrun Timer")
         root.attributes("-topmost", True)
-        root.attributes("-alpha", 0.85)
         root.overrideredirect(True)
-        root.configure(bg="black")
+        root.configure(bg=BORDER)            # shows as a thin border
+
+        outer = tk.Frame(root, bg=BG)
+        outer.pack(padx=1, pady=1)
+
+        # Header with quit button
+        header = tk.Frame(outer, bg=BG)
+        header.pack(fill="x", padx=12, pady=(8, 0))
+        tk.Label(header, text="SPEEDRUN TIMER", font=("Menlo", 10),
+                 fg=DIM, bg=BG).pack(side="left")
+        quit_btn = tk.Label(header, text="\u00d7", font=("Menlo", 16),
+                            fg=MUTED, bg=BG)
+        quit_btn.pack(side="right")
+        quit_btn.bind("<Button-1>", lambda e: self.quit())
 
         self.label = tk.Label(
-            root, text="0:00.00", font=("Menlo", 48), fg="white", bg="black"
+            outer, text="0:00.00", font=("Menlo", 54, "bold"), fg=MUTED, bg=BG
         )
-        self.label.pack(padx=20, pady=(20, 0))
+        self.label.pack(padx=28, pady=(4, 0))
 
         self.pb_label = tk.Label(
-            root, text="PB --", font=("Menlo", 14), fg="gray", bg="black"
+            outer, text="PB --", font=("Menlo", 13), fg=MUTED, bg=BG
         )
         self.pb_label.pack(pady=(0, 10))
 
-        self.splits_frame = tk.Frame(root, bg="black")
-        self.splits_frame.pack(padx=20, pady=(0, 20), fill="x")
+        tk.Frame(outer, bg=BORDER, height=1).pack(fill="x", padx=12)
+
+        self.splits_frame = tk.Frame(outer, bg=BG)
+        self.splits_frame.pack(padx=12, pady=8, fill="x")
         self.splits_frame.columnconfigure(1, weight=1)
+
+        tk.Frame(outer, bg=BORDER, height=1).pack(fill="x", padx=12)
+
+        # Footer: add split (left), reset PB (right)
+        footer = tk.Frame(outer, bg=BG)
+        footer.pack(fill="x", padx=14, pady=(6, 10))
+        add_label = tk.Label(footer, text="+ add split", font=("Menlo", 12),
+                             fg=MUTED, bg=BG)
+        add_label.pack(side="left")
+        add_label.bind("<Button-1>", self.add_split)
+        self.pb_btn = tk.Label(footer, text="reset PB", font=("Menlo", 12),
+                               fg=MUTED, bg=BG)
+        self.pb_btn.pack(side="right")
+        self.pb_btn.bind("<Button-1>", self.reset_pb_click)
 
         self.split_names, self.best_times = load_data()
         self.compare_times = self.best_times   # what this run is compared against
         self.new_pb = False
+        self.confirming_pb = False
+        self.confirm_job = None
         self.name_labels = []
         self.time_labels = []
         self.delta_labels = []
@@ -98,6 +143,7 @@ class Timer:
         return not self.running and not self.split_times
 
     def save_splits(self):
+        os.makedirs(SPLITS_DIR, exist_ok=True)
         data = {"names": self.split_names, "best": self.best_times}
         with open(SPLITS_FILE, "w") as f:
             json.dump(data, f)
@@ -116,35 +162,27 @@ class Timer:
 
         for i, name in enumerate(self.split_names):
             name_label = tk.Label(
-                self.splits_frame, text=name, font=("Menlo", 16),
-                fg="gray", bg="black", anchor="w"
+                self.splits_frame, text=name, font=("Menlo", 15),
+                fg=MUTED, bg=BG, anchor="w"
             )
-            name_label.grid(row=i, column=0, sticky="w")
+            name_label.grid(row=i, column=0, sticky="nsew", ipadx=8, ipady=3)
             name_label.bind("<Double-Button-1>", lambda e, i=i: self.edit_split(i))
 
             time_label = tk.Label(
-                self.splits_frame, text="-", font=("Menlo", 16),
-                fg="gray", bg="black", anchor="e"
+                self.splits_frame, text="-", font=("Menlo", 15),
+                fg=MUTED, bg=BG, anchor="e"
             )
-            time_label.grid(row=i, column=1, sticky="e", padx=(30, 0))
+            time_label.grid(row=i, column=1, sticky="nsew", ipady=3)
 
             delta_label = tk.Label(
-                self.splits_frame, text="", font=("Menlo", 14),
-                fg="gray", bg="black", anchor="e", width=9
+                self.splits_frame, text="", font=("Menlo", 13),
+                fg=MUTED, bg=BG, anchor="e", width=9
             )
-            delta_label.grid(row=i, column=2, sticky="e", padx=(10, 0))
+            delta_label.grid(row=i, column=2, sticky="nsew", ipadx=8, ipady=3)
 
             self.name_labels.append(name_label)
             self.time_labels.append(time_label)
             self.delta_labels.append(delta_label)
-
-        add_label = tk.Label(
-            self.splits_frame, text="+ add split", font=("Menlo", 12),
-            fg="gray", bg="black", anchor="w"
-        )
-        add_label.grid(row=len(self.split_names), column=0, columnspan=3,
-                       sticky="w", pady=(8, 0))
-        add_label.bind("<Button-1>", self.add_split)
 
         self.refresh_splits()
 
@@ -160,10 +198,15 @@ class Timer:
     def edit_split(self, i):
         if self.typing():
             return
-        entry = tk.Entry(self.splits_frame, font=("Menlo", 16), width=14)
+        entry = tk.Entry(
+            self.splits_frame, font=("Menlo", 15), width=14,
+            bg=HILITE, fg=TEXT, insertbackground=TEXT, relief="flat",
+            highlightthickness=1, highlightbackground=BORDER,
+            highlightcolor=CURRENT
+        )
         entry.insert(0, self.split_names[i])
         self.name_labels[i].grid_remove()
-        entry.grid(row=i, column=0, sticky="w")
+        entry.grid(row=i, column=0, sticky="w", padx=4, pady=2)
         entry.focus_force()
         entry.select_range(0, tk.END)
 
@@ -182,6 +225,29 @@ class Timer:
 
         entry.bind("<Return>", finish)
         entry.bind("<Escape>", lambda e: finish(save=False))
+
+    # ---------- reset personal best ----------
+
+    def reset_pb_click(self, event=None):
+        if self.running or not self.best_times:
+            return
+        if self.confirming_pb:
+            if self.confirm_job:
+                self.root.after_cancel(self.confirm_job)
+                self.confirm_job = None
+            self.confirming_pb = False
+            self.clear_best()
+            self.new_pb = False
+            self.save_splits()
+        else:
+            self.confirming_pb = True
+            self.confirm_job = self.root.after(3000, self.cancel_pb_confirm)
+        self.refresh_splits()
+
+    def cancel_pb_confirm(self):
+        self.confirm_job = None
+        self.confirming_pb = False
+        self.refresh_splits()
 
     # ---------- timer controls ----------
 
@@ -263,33 +329,41 @@ class Timer:
     def refresh_splits(self):
         # Personal best label
         if self.new_pb:
-            self.pb_label.config(text="New PB!", fg="gold")
+            self.pb_label.config(text="New PB!", fg=GOLD)
         elif self.best_times:
-            self.pb_label.config(text=f"PB {self.format(self.best_times[-1])}", fg="gray")
+            self.pb_label.config(text=f"PB {self.format(self.best_times[-1])}", fg=MUTED)
         else:
-            self.pb_label.config(text="PB --", fg="gray")
+            self.pb_label.config(text="PB --", fg=MUTED)
+
+        # Reset PB button
+        if self.confirming_pb:
+            self.pb_btn.config(text="click again to confirm", fg=RED)
+        else:
+            self.pb_btn.config(text="reset PB", fg=MUTED if self.best_times else DIM)
 
         done = len(self.split_times)
         for i in range(len(self.split_names)):
             delta_text = ""
-            delta_color = "gray"
+            delta_color = MUTED
+            row_bg = BG
             if i < done:
-                color = "white"                 # finished
+                color = TEXT                    # finished
                 text = self.format(self.split_times[i])
                 if self.compare_times:
                     diff = self.split_times[i] - self.compare_times[i]
                     sign = "-" if diff < 0 else "+"
                     delta_text = sign + self.format(abs(diff))
-                    delta_color = "lime" if diff < 0 else "red"
+                    delta_color = GREEN if diff < 0 else RED
             elif i == done and not self.finished:
-                color = "yellow"                # current split
+                color = CURRENT                 # current split
                 text = "-"
+                row_bg = HILITE
             else:
-                color = "gray"                  # upcoming
+                color = MUTED                   # upcoming
                 text = "-"
-            self.name_labels[i].config(fg=color)
-            self.time_labels[i].config(fg=color, text=text)
-            self.delta_labels[i].config(fg=delta_color, text=delta_text)
+            self.name_labels[i].config(fg=color, bg=row_bg)
+            self.time_labels[i].config(fg=color, bg=row_bg, text=text)
+            self.delta_labels[i].config(fg=delta_color, bg=row_bg, text=delta_text)
 
     def check_commands(self):
         while not self.commands.empty():
@@ -308,7 +382,14 @@ class Timer:
     def update(self):
         if not self.check_commands():
             return
-        self.label.config(text=self.format(self.current()))
+        # Main timer color: muted when idle, white while running, gold on a new PB
+        if self.finished:
+            color = GOLD if self.new_pb else TEXT
+        elif self.running:
+            color = TEXT
+        else:
+            color = MUTED if self.elapsed == 0 else "#c9ced9"
+        self.label.config(text=self.format(self.current()), fg=color)
         self.root.after(10, self.update)
 
 
