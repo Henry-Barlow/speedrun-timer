@@ -1,5 +1,7 @@
 import tkinter as tk
 import time
+import queue
+from pynput import keyboard
 
 
 class Timer:
@@ -22,11 +24,21 @@ class Timer:
         self.drag_x = 0
         self.drag_y = 0
 
-        root.bind("<space>", self.toggle)             # space = start/stop
-        root.bind("r", self.reset)                    # r = reset
-        root.bind("q", lambda event: root.destroy())  # q = quit
+        # Normal keys (only work when the timer window is focused)
+        root.bind("<space>", self.toggle)
+        root.bind("r", self.reset)
+        root.bind("q", lambda event: self.quit())
         self.label.bind("<Button-1>", self.start_drag)
         self.label.bind("<B1-Motion>", self.do_drag)
+
+        # Global hotkeys (work even when another app is focused)
+        self.commands = queue.Queue()
+        self.hotkeys = keyboard.GlobalHotKeys({
+            "<ctrl>+<shift>+s": lambda: self.commands.put("toggle"),
+            "<ctrl>+<shift>+r": lambda: self.commands.put("reset"),
+            "<ctrl>+<shift>+q": lambda: self.commands.put("quit"),
+        })
+        self.hotkeys.start()
 
         self.update()
 
@@ -42,8 +54,12 @@ class Timer:
         self.running = False
         self.elapsed = 0
 
+    def quit(self):
+        self.hotkeys.stop()
+        self.root.destroy()
+
     def start_drag(self, event):
-        self.root.focus_force()   # helps keys work on a borderless window
+        self.root.focus_force()
         self.drag_x = event.x
         self.drag_y = event.y
 
@@ -62,7 +78,21 @@ class Timer:
         seconds = t % 60
         return f"{minutes}:{seconds:05.2f}"
 
+    def check_commands(self):
+        while not self.commands.empty():
+            command = self.commands.get()
+            if command == "toggle":
+                self.toggle()
+            elif command == "reset":
+                self.reset()
+            elif command == "quit":
+                self.quit()
+                return False
+        return True
+
     def update(self):
+        if not self.check_commands():
+            return
         self.label.config(text=self.format(self.current()))
         self.root.after(10, self.update)   # run again in 10 ms
 
