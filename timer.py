@@ -8,6 +8,7 @@ class Timer:
         root.title("Speedrun Timer")
         root.attributes("-topmost", True)   # stay above other windows
         root.attributes("-alpha", 0.85)     # slightly see-through
+        root.overrideredirect(True)         # no title bar or borders
         root.configure(bg="black")
 
         self.label = tk.Label(
@@ -18,9 +19,14 @@ class Timer:
         self.running = False
         self.start_time = 0
         self.elapsed = 0
+        self.drag_x = 0
+        self.drag_y = 0
 
-        root.bind("<space>", self.toggle)   # space = start/stop
-        root.bind("r", self.reset)          # r = reset
+        root.bind("<space>", self.toggle)             # space = start/stop
+        root.bind("r", self.reset)                    # r = reset
+        root.bind("q", lambda event: root.destroy())  # q = quit
+        self.label.bind("<Button-1>", self.start_drag)
+        self.label.bind("<B1-Motion>", self.do_drag)
 
         self.update()
 
@@ -35,6 +41,16 @@ class Timer:
     def reset(self, event=None):
         self.running = False
         self.elapsed = 0
+
+    def start_drag(self, event):
+        self.root.focus_force()   # helps keys work on a borderless window
+        self.drag_x = event.x
+        self.drag_y = event.y
+
+    def do_drag(self, event):
+        x = self.root.winfo_x() + event.x - self.drag_x
+        y = self.root.winfo_y() + event.y - self.drag_y
+        self.root.geometry(f"+{x}+{y}")
 
     def current(self):
         if self.running:
